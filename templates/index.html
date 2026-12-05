@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام دعم القرار لقراءة الروشتات الطبية</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Cairo', sans-serif; }
+        .rotatable-preview { transition: transform 0.25s ease; }
+
+        @media print {
+            body > #appWrapper { display: none !important; }
+            #reportModal {
+                position: static !important;
+                background: white !important;
+                padding: 0 !important;
+                display: block !important;
+                overflow: visible !important;
+            }
+            #reportModalContent {
+                box-shadow: none !important;
+                border: none !important;
+                max-width: 100% !important;
+                max-height: none !important;
+                overflow: visible !important;
+            }
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen py-8 px-4">
+
+    <div id="appWrapper" class="w-full max-w-3xl mx-auto space-y-6">
+
+        <!-- Clean Header with Explicit Model Identification -->
+        <header class="text-center space-y-1.5">
+            <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-blue-600 text-white text-2xl shadow-sm">
+                🩺
+            </div>
+            <h1 class="text-2xl font-extrabold text-slate-900">نظام دعم القرار لقراءة الروشتات الطبية</h1>
+            <p class="text-xs sm:text-sm text-slate-500">
+                أداة مساعدة للصيدلي لقراءة خط اليد وفحص التوافق الصيدلي — <strong>تتطلب التحقق البشري المؤهل دائماً</strong>
+            </p>
+            <p id="modelStatusLine" class="text-[11px] text-slate-400 font-semibold"></p>
+        </header>
+
+        <!-- Upload & Sample Card -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+            <div id="dropzone" class="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-6 text-center cursor-pointer transition bg-slate-50/50 hover:bg-blue-50/20 relative overflow-hidden">
+                <input type="file" id="fileInput" accept="image/jpeg,image/png" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10">
+
+                <div id="uploadPrompt" class="space-y-1.5 py-3">
+                    <div class="text-3xl">📷</div>
+                    <p class="text-sm sm:text-base font-bold text-slate-700">اضغط لاختيار صورة الروشتة أو اسحبها هنا</p>
+                    <p class="text-xs text-slate-400">يدعم صور JPEG و PNG بحد أقصى 10 ميجابايت</p>
+                </div>
+
+                <div id="previewContainer" class="hidden space-y-2 py-1">
+                    <div class="min-h-[160px] flex items-center justify-center overflow-hidden">
+                        <img id="imagePreview" class="max-h-64 mx-auto rounded-lg border border-slate-200 object-contain rotatable-preview">
+                    </div>
+                    <p id="fileName" class="text-xs text-slate-500 font-semibold"></p>
+                </div>
+            </div>
+
+            <div id="imageTools" class="hidden flex items-center justify-between text-xs px-1">
+                <span class="text-slate-400">تعديل الاتجاه يدوياً قبل القراءة (اختياري):</span>
+                <button type="button" id="rotateBtn" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 font-bold text-slate-700 transition">
+                    ↻ تدوير 90° <span id="rotLabel" class="text-blue-600"></span>
+                </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <button id="processBtn" disabled class="flex-1 py-3 px-4 rounded-xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed transition shadow-sm flex items-center justify-center gap-2">
+                    <span id="btnIcon">🔍</span>
+                    <span id="btnText">تحليل الروشتة</span>
+                </button>
+                <button id="quickSampleBtn" type="button" class="py-3 px-4 rounded-xl font-bold text-xs sm:text-sm text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition flex items-center justify-center gap-1.5">
+                    <span>⚡</span>
+                    <span>تجربة الروشتة المرجعية (مجهولة الهوية)</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Results Card -->
+        <div id="resultsCard" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-5">
+
+            <!-- Mandatory Clinical Decision-Support Banner -->
+            <div class="bg-amber-50 border border-amber-300 rounded-xl p-3.5 text-xs text-amber-950 leading-relaxed">
+                ⚠️ <strong>تنبيه سلامة طبية:</strong> جميع مخرجات النموذج هي <strong>مرشحات مساعدة غير مؤكدة</strong>. نسبة <em>التشابه النصي</em> تقيس تقارب الحروف فقط وليست احتمالية طبية لصحة الدواء. لا يُعتمد أي دواء إلا بعد <strong>التدقيق البشري بواسطة صيدلي مؤهل</strong>.
+            </div>
+
+            <!-- Pipeline Warnings -->
+            <div id="pipelineWarnings" class="hidden space-y-1.5"></div>
+
+            <!-- Header + Report Action -->
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-extrabold text-slate-900">نتائج القراءة وفحص التوافق الصيدلي</h2>
+                    <p id="resultsSummary" class="text-xs text-slate-500 mt-0.5"></p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="openReportBtn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+                        <span>📄</span>
+                        <span>عرض وطباعة التقرير (Report)</span>
+                    </button>
+                    <button id="copyBtn" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                        نسخ 📋
+                    </button>
+                </div>
+            </div>
+
+            <!-- Annotated Prescription Image -->
+            <div class="bg-slate-50 rounded-xl p-2 border border-slate-200">
+                <img id="annotatedImg" class="w-full max-h-80 object-contain rounded-lg mx-auto">
+            </div>
+
+            <!-- Structured Medication Entries (Sections A, B, C) -->
+            <div id="medsList" class="space-y-4"></div>
+
+            <!-- Human Verification Save & Retrieve Bar -->
+            <div class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <span id="verifyMsg" class="text-xs font-bold text-slate-600"></span>
+                <div class="flex items-center gap-2">
+                    <button id="loadVerifyBtn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+                        🔄 استرجاع التدقيق المحفوظ
+                    </button>
+                    <button id="saveVerifyBtn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition">
+                        💾 حفظ التدقيق البشري للروشتة
+                    </button>
+            <!-- Human Verification Save & Retrieve Bar (Authenticated Local Demo Reviewer) -->
+            <div class="pt-3 border-t border-slate-200 space-y-2.5">
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <input type="password" id="reviewerTokenInput" placeholder="رمز صلاحية المراجع المحلي (Reviewer Access Token من شاشة السيرفر)..." class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" dir="ltr">
+                    <span class="text-[11px] text-slate-400">مطلوب لحفظ المراجعة (صلاحية عرض أكاديمي محلي فقط؛ ليست ترخيص صيدلي رسمي)</span>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <span id="verifyMsg" class="text-xs font-bold text-slate-600"></span>
+                    <div class="flex items-center gap-2">
+                        <button id="loadVerifyBtn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+                            🔄 استرجاع التدقيق المحفوظ
+                        </button>
+                        <button id="saveVerifyBtn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition">
+                            💾 حفظ التدقيق البشري للروشتة
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Collapsible Technical Debug Details -->
+            <details class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs">
+                <summary class="font-bold text-slate-600 cursor-pointer flex items-center justify-between">
+                    <span>🔬 تفاصيل المعالجة البصرية ومقارنة المسارات (Path A / Path B / CRNN)</span>
+                    <span class="text-blue-600">عرض ▼</span>
+                </summary>
+                <div class="pt-3 space-y-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                            <span class="text-slate-500 font-semibold block mb-1">1. قناع الحبر المعزول:</span>
+                            <img id="blueMaskImg" class="w-full h-36 object-contain rounded border border-slate-300 bg-black">
+                        </div>
+                        <div>
+                            <span class="text-slate-500 font-semibold block mb-1">2. حجب النصوص المطبوعة:</span>
+                            <img id="suppressedImg" class="w-full h-36 object-contain rounded border border-slate-300 bg-white">
+                        </div>
+                        <div>
+                            <span class="text-slate-500 font-semibold block mb-1">3. تحديد المناطق (ROI):</span>
+                            <img id="annotatedDebugImg" class="w-full h-36 object-contain rounded border border-slate-300 bg-white">
+                        </div>
+                    </div>
+                    <div id="techComparisonList" class="space-y-1.5 pt-2 border-t border-slate-200 text-[11px] text-slate-600"></div>
+                </div>
+            </details>
+        </div>
+
+        <!-- Direct Database Search -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-2.5">
+            <h3 class="text-sm font-bold text-slate-800">🔎 فحص التوافق الدوائي في السجل المحلي (Final_Drug_DB)</h3>
+            <input type="text" id="directSearch" placeholder="مثال: Mobic 7.5 mg tab, Panadol syr, Vitamin B 12 amp, Augmentin..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+            <div id="directMatches" class="space-y-1.5 pt-1"></div>
+        </div>
+
+        <footer class="text-center text-xs text-slate-400 pb-4">
+            مشروع التخرج: Handwritten Medical Prescription OCR (Decision-Support Prototype)
+        </footer>
+    </div>
+
+    <!-- Printable / Downloadable Clinical Decision-Support Report Modal -->
+    <div id="reportModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 p-4 overflow-y-auto flex items-start justify-center">
+        <div id="reportModalContent" class="bg-white w-full max-w-4xl rounded-2xl shadow-xl border border-slate-200 my-6 overflow-hidden">
+
+            <div class="no-print bg-slate-100 px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <span class="font-bold text-sm text-slate-800">📄 معاينة تقرير دعم القرار الدوائي</span>
+                <div class="flex items-center gap-2">
+                    <button id="printReportBtn" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
+                        🖨️ طباعة / حفظ PDF
+                    </button>
+                    <button id="downloadReportBtn" class="px-3.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold transition">
+                        ⬇️ تحميل ملف HTML
+                    </button>
+                    <button id="closeReportBtn" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold transition">
+                        إغلاق ✕
+                    </button>
+                </div>
+            </div>
+
+            <div id="printableReportArea" class="p-6 sm:p-8 space-y-6 text-slate-800">
+                <div class="flex flex-wrap items-start justify-between gap-4 border-b-2 border-slate-800 pb-4">
+                    <div>
+                        <h2 class="text-xl font-extrabold text-slate-900">تقرير فحص روشتة طبية (دعم قرار غير معتمد للصرف التلقائي)</h2>
+                        <p id="repModelInfo" class="text-xs text-slate-500 mt-0.5"></p>
+                    </div>
+                    <div class="text-xs text-slate-600 space-y-0.5 text-left" dir="ltr">
+                        <div id="repDate" class="font-bold"></div>
+                        <div id="repRxId" class="text-slate-500"></div>
+                    </div>
+                </div>
+
+                <div class="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-950">
+                    <strong>تنبيه تنظيمي:</strong> البنود المصنفة كـ <em>"مقترح آلي غير موثق بشرياً"</em> تمثل مخرجات مساعدة أولية ولا تُعد وصفة طبية مؤكدة إلا بعد توثيقها وتوقيعها من الصيدلي المسؤول.
+                </div>
+
+                <div class="border border-slate-200 rounded-xl p-2 bg-slate-50 text-center">
+                    <img id="repAnnotatedImg" class="max-h-56 mx-auto object-contain rounded">
+                </div>
+
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-xs text-right border-collapse">
+                        <thead class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                            <tr>
+                                <th class="p-2.5 font-bold">#</th>
+                                <th class="p-2.5 font-bold">قصاصة خط اليد</th>
+                                <th class="p-2.5 font-bold">نص الـ OCR (واحتمالية الأحرف)</th>
+                                <th class="p-2.5 font-bold">المرشح الآلي (تشابه نصي)</th>
+                                <th class="p-2.5 font-bold">حالة الأمان والتوافق</th>
+                                <th class="p-2.5 font-bold">حالة التوثيق البشري</th>
+                            </tr>
+                        </thead>
+                        <tbody id="repTableBody" class="divide-y divide-slate-200"></tbody>
+                    </table>
+                </div>
+
+                <div class="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4 text-xs text-slate-500">
+                    <p class="max-w-lg leading-relaxed">
+                        تم التوليد بواسطة نظام دعم القرار لقراءة الروشتات الطبية. جميع عتبات التشابه في مرحلة المعايرة المبدئية (Provisional Uncalibrated).
+                    </p>
+                    <div class="border-t border-dashed border-slate-400 pt-1.5 px-6 text-slate-700 font-bold whitespace-nowrap">
+                        اسم وتوقيع الصيدلي المراجع
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const processBtn = document.getElementById('processBtn');
+        const quickSampleBtn = document.getElementById('quickSampleBtn');
+        const uploadPrompt = document.getElementById('uploadPrompt');
+        const previewContainer = document.getElementById('previewContainer');
+        const imagePreview = document.getElementById('imagePreview');
+        const fileName = document.getElementById('fileName');
+        const imageTools = document.getElementById('imageTools');
+        const rotateBtn = document.getElementById('rotateBtn');
+        const rotLabel = document.getElementById('rotLabel');
+        const btnIcon = document.getElementById('btnIcon');
+        const btnText = document.getElementById('btnText');
+        const modelStatusLine = document.getElementById('modelStatusLine');
+
+        const resultsCard = document.getElementById('resultsCard');
+        const pipelineWarnings = document.getElementById('pipelineWarnings');
+        const resultsSummary = document.getElementById('resultsSummary');
+        const annotatedImg = document.getElementById('annotatedImg');
+        const blueMaskImg = document.getElementById('blueMaskImg');
+        const suppressedImg = document.getElementById('suppressedImg');
+        const annotatedDebugImg = document.getElementById('annotatedDebugImg');
+        const medsList = document.getElementById('medsList');
+        const techComparisonList = document.getElementById('techComparisonList');
+        const copyBtn = document.getElementById('copyBtn');
+        const saveVerifyBtn = document.getElementById('saveVerifyBtn');
+        const loadVerifyBtn = document.getElementById('loadVerifyBtn');
+        const verifyMsg = document.getElementById('verifyMsg');
+
+        const openReportBtn = document.getElementById('openReportBtn');
+        const reportModal = document.getElementById('reportModal');
+        const closeReportBtn = document.getElementById('closeReportBtn');
+        const printReportBtn = document.getElementById('printReportBtn');
+        const downloadReportBtn = document.getElementById('downloadReportBtn');
+
+        const directSearch = document.getElementById('directSearch');
+        const directMatches = document.getElementById('directMatches');
+
+        let currentFile = null;
+        let currentSample = null;
+        let currentRotation = 0;
+        let lastResultData = null;
+        let verifiedEntriesState = {};
+
+        async function loadSystemStats() {
+            try {
+                const res = await fetch('/api/stats');
+                const st = await res.json();
+                modelStatusLine.textContent = `النموذج النشط: ${st.primary_model_id} (${st.primary_checkpoint}) • السجل الدوائي: ${(st.total_eda_drugs || 0).toLocaleString()} سجل`;
+            } catch (_) {}
+        }
+        loadSystemStats();
+
+        // Map safety status to non-green clinical badges (green is strictly reserved for HUMAN_VERIFIED!)
+        function statusBadgeStyle(statusCode, isHumanVerified) {
+            if (isHumanVerified) {
+                return 'bg-emerald-100 text-emerald-900 border-emerald-300';
+            }
+            if (statusCode === 'FORM_CONFLICT' || statusCode === 'STRENGTH_CONFLICT') {
+            if (statusCode === 'FORM_CONFLICT' || statusCode === 'ROUTE_CONFLICT' || statusCode === 'PACKAGE_CONFLICT' || statusCode === 'STRENGTH_CONFLICT') {
+                return 'bg-red-100 text-red-900 border-red-300';
+            }
+            if (statusCode === 'MATCH_CANDIDATE') {
+                return 'bg-blue-100 text-blue-900 border-blue-300';
+            }
+            return 'bg-amber-100 text-amber-900 border-amber-300';
+        }
+
+        function updateRotation() {
+            imagePreview.style.transform = `rotate(${currentRotation}deg)`;
+            rotLabel.textContent = currentRotation ? `(${currentRotation}°)` : '';
+        }
+
+        rotateBtn.addEventListener('click', () => {
+            currentRotation = (currentRotation + 90) % 360;
+            updateRotation();
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                currentFile = e.target.files[0];
+                currentSample = null;
+                currentRotation = 0;
+                updateRotation();
+                fileName.textContent = currentFile.name;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    imagePreview.src = ev.target.result;
+                    uploadPrompt.classList.add('hidden');
+                    previewContainer.classList.remove('hidden');
+                    imageTools.classList.remove('hidden');
+                    processBtn.disabled = false;
+                };
+                reader.readAsDataURL(currentFile);
+            }
+        });
+
+        function setLoading(loading) {
+            processBtn.disabled = loading;
+            quickSampleBtn.disabled = loading;
+            btnIcon.textContent = loading ? '⏳' : '🔍';
+            btnText.textContent = loading ? 'جاري التحليل وفحص التوافق...' : 'تحليل الروشتة';
+        }
+
+        quickSampleBtn.addEventListener('click', async () => {
+            currentSample = 'Test.jpg';
+            currentFile = null;
+            currentRotation = 0;
+            updateRotation();
+            setLoading(true);
+            try {
+                const res = await fetch('/api/sample', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: 'Test.jpg', rotate: 0 })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'حدث خطأ');
+                if (data.original_image) {
+                    imagePreview.src = data.original_image;
+                    fileName.textContent = 'Test.jpg (عينة مرجعية ممسوحة البيانات الشخصية)';
+                    uploadPrompt.classList.add('hidden');
+                    previewContainer.classList.remove('hidden');
+                    imageTools.classList.remove('hidden');
+                    processBtn.disabled = false;
+                }
+                renderResults(data);
+            } catch (err) {
+                alert('خطأ: ' + err.message);
+            } finally {
+                setLoading(false);
+            }
+        });
+
+        processBtn.addEventListener('click', async () => {
+            if (!currentFile && currentSample) {
+                setLoading(true);
+                try {
+                    const res = await fetch('/api/sample', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: currentSample, rotate: currentRotation })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || 'حدث خطأ');
+                    renderResults(data);
+                } catch (err) {
+                    alert('خطأ: ' + err.message);
+                } finally {
+                    setLoading(false);
+                }
+                return;
+            }
+            if (!currentFile) return;
+
+            setLoading(true);
+            const formData = new FormData();
+            formData.append('image', currentFile);
+            formData.append('rotate', currentRotation);
+
+            try {
+                const res = await fetch('/api/upload', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'حدث خطأ في القراءة');
+                renderResults(data);
+            } catch (err) {
+                alert('خطأ: ' + err.message);
+            } finally {
+                setLoading(false);
+            }
+        });
+
+        function getPrimaryPath(item) {
+            const rec = item.recommended_path || 'path_b';
+            return (rec === 'path_a' && item.path_a) ? item.path_a : (item.path_b || item);
+        }
+
+        function renderResults(data) {
+            lastResultData = data;
+            verifiedEntriesState = (data.saved_verification && data.saved_verification.entries) ? data.saved_verification.entries : {};
+            verifyMsg.textContent = Object.keys(verifiedEntriesState).length
+                ? `يوجد سجل تدقيق بشري محفوظ مسبقاً (${Object.keys(verifiedEntriesState).length} بنود).`
+                : '';
+
+            resultsCard.classList.remove('hidden');
+            const items = data.prescriptions || [];
+            resultsSummary.textContent = `معرف السجل: ${data.prescription_id || '-'} • عدد البنود: ${items.length} • ${data.mode || ''}`;
+
+            // Render pipeline warnings
+            const warns = data.warnings || [];
+            if (warns.length) {
+                pipelineWarnings.classList.remove('hidden');
+                pipelineWarnings.innerHTML = warns.map(w => `
+                    <div class="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">⚠️ ${w}</div>
+                `).join('');
+            } else {
+                pipelineWarnings.classList.add('hidden');
+                pipelineWarnings.innerHTML = '';
+            }
+
+            if (data.annotated_image) {
+                annotatedImg.src = data.annotated_image;
+                annotatedDebugImg.src = data.annotated_image;
+            }
+            if (data.blue_mask_image) blueMaskImg.src = data.blue_mask_image;
+            if (data.suppressed_image) suppressedImg.src = data.suppressed_image;
+
+            medsList.innerHTML = '';
+            techComparisonList.innerHTML = '';
+
+            if (!items.length) {
+                medsList.innerHTML = `
+                    <div class="p-4 text-center rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
+                        لم يتم اكتشاف أسطر دوائية واضحة. إذا كانت الصورة مائلة جرب زر "تدوير 90°" ثم أعد التحليل.
+                    </div>`;
+                resultsCard.scrollIntoView({ behavior: 'smooth' });
+                return;
+            }
+
+            items.forEach((item, idx) => {
+                const entryKey = `Entry #${idx + 1}`;
+                const savedHuman = verifiedEntriesState[entryKey] || null;
+                const main = getPrimaryPath(item);
+                const statusCode = main.verification_status || 'REQUIRES_HUMAN_REVIEW';
+                const badgeCls = statusBadgeStyle(statusCode, Boolean(savedHuman));
+                const badgeText = savedHuman
+                    ? `✅ موثق بشرياً: ${savedHuman.selected_drug_name}`
+                    : `${statusCode} • ${main.status}`;
+
+                const alts = main.alternatives || [];
+                const ocrProbPct = main.ocr_model_confidence != null ? `${(main.ocr_model_confidence * 100).toFixed(1)}%` : 'غير متاح';
+
+                const candidateOptions = [
+                    `<option value="">-- اختر الدواء المعتمد بعد المراجعة --</option>`,
+                    ...(main.record_id ? [`<option value="${main.matched_trade_name}" data-rec="${main.record_id}">${main.matched_trade_name} (${main.drug_form}) [${main.record_id}]</option>`] : []),
+                    ...alts.map(a => `<option value="${a.trade_name}" data-rec="${a.record_id || ''}">${a.trade_name} (${a.drug_form}) [${a.record_id || ''}]</option>`),
+                    `<option value="UNKNOWN">غير معروف / غير مدرج بقاعدة البيانات (UNKNOWN)</option>`
+                ].join('');
+
+                const card = document.createElement('div');
+                card.className = 'p-4 rounded-xl border border-slate-200 bg-white space-y-3 shadow-2xs';
+                card.innerHTML = `
+                    <!-- C. Safety Status Header -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-slate-800 text-white text-xs font-bold flex items-center justify-center">
+                                ${idx + 1}
+                            </span>
+                            <span class="font-extrabold text-sm text-slate-900">البند الدوائي رقم ${idx + 1}</span>
+                        </div>
+                        <span id="badge_${idx + 1}" class="text-xs font-bold px-2.5 py-1 rounded-full border ${badgeCls}">
+                            ${badgeText}
+                        </span>
+                    </div>
+
+                    <!-- A. OCR Recognition -->
+                    <div class="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-2 text-xs">
+                        <span class="font-bold text-slate-700 block">أ. قراءة الخط (OCR Recognition):</span>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <img src="${main.crop_image}" class="h-12 object-contain rounded border border-slate-300 bg-white p-0.5" alt="قصاصة الدواء">
+                            <div class="space-y-0.5">
+                                <div>النص المقروء خام: <code class="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200" dir="ltr">${main.raw_ocr_text || '—'}</code></div>
+                                <div class="text-slate-500">متوسط احتمالية أحرف النموذج (Token Prob): <strong dir="ltr">${ocrProbPct}</strong></div>
+                            </div>
+                            ${item.instruction_image ? `
+                            <div class="mr-auto bg-amber-50/70 p-1.5 rounded border border-amber-200 flex items-center gap-2">
+                                <span class="text-amber-900 font-semibold">الجرعة المقترنة:</span>
+                                <img src="${item.instruction_image}" class="h-10 object-contain rounded" alt="الجرعة">
+                            </div>` : ''}
+                        </div>
+                    </div>
+
+                    <!-- B. Medication Candidates & Compatibility -->
+                    <div class="bg-slate-50/60 p-3 rounded-lg border border-slate-200 space-y-1.5 text-xs">
+                        <span class="font-bold text-slate-700 block">ب. المرشحون بالسجل وتقييم التوافق الصيدلي:</span>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <span class="text-slate-500">المرشح الأول:</span>
+                                <strong class="text-slate-900 text-sm mx-1" dir="ltr">${main.matched_trade_name}</strong>
+                                ${main.record_id ? `<span class="text-[11px] font-mono text-slate-400">[${main.record_id}]</span>` : ''}
+                            </div>
+                            <span class="font-semibold text-slate-700">تشابه نصي (Lexical): <strong dir="ltr">${main.lexical_similarity}%</strong></span>
+                        </div>
+                        <div class="flex flex-wrap gap-3 text-[11px] text-slate-600">
+                            <span>الشكل الصيدلي: <strong>${main.drug_form || '-'}</strong> (<code>${main.dosage_form_compatibility || '-'}</code>)</span>
+                            <span>الشكل: <strong>${main.drug_form || '-'}</strong> (<code>${main.form_compatibility || main.dosage_form_compatibility || '-'}</code>)</span>
+                            <span>الإعطاء: <strong>${main.administration_route || '-'}</strong> (<code>${main.route_compatibility || '-'}</code>)</span>
+                            <span>العبوة: <strong>${main.package_type || '-'}</strong> (<code>${main.package_compatibility || '-'}</code>)</span>
+                            <span>التركيز: <strong>${main.strength || '-'}</strong> (<code>${main.strength_compatibility || '-'}</code>)</span>
+                        </div>
+                        ${alts.length ? `
+                        <div class="pt-1 text-[11px] text-slate-500">
+                            مرشحات نصية أخرى للمراجعة: <span dir="ltr" class="font-semibold text-slate-700">${alts.map(a => `${a.trade_name} [${a.drug_form}, ${a.lexical_similarity}%]`).join(' | ')}</span>
+                        </div>` : ''}
+                        <div class="text-[11px] text-amber-900 pt-0.5">💡 ${main.note || ''}</div>
+                    </div>
+
+                    <!-- C. Human Reviewer Correction & Verification Controls -->
+                    <div class="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <input type="text" id="corr_text_${idx + 1}" value="${savedHuman ? (savedHuman.corrected_transcription || '') : ''}" placeholder="تصحيح النص المقروء يدوياً (مثال: Mobic 15 mg amp)..." class="px-3 py-1.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500" dir="ltr">
+                        <select id="sel_drug_${idx + 1}" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" dir="ltr">
+                            ${candidateOptions}
+                        </select>
+                    </div>
+                `;
+                medsList.appendChild(card);
+
+                if (savedHuman && savedHuman.selected_drug_name) {
+                    const selEl = document.getElementById(`sel_drug_${idx + 1}`);
+                    if (selEl) selEl.value = savedHuman.selected_drug_name;
+                }
+
+                const pb = item.path_b || {};
+                const pa = item.path_a || {};
+                const crnn = item.crnn_baseline || {};
+                const techRow = document.createElement('div');
+                techRow.className = 'p-2 rounded bg-white border border-slate-200 flex flex-wrap justify-between gap-2';
+                techRow.innerHTML = `
+                    <span><strong>بند #${idx + 1}:</strong> Path B: <code dir="ltr">${pb.ocr_text || '-'}</code> (تشابه: ${pb.lexical_similarity || 0}%) | Path A: <code dir="ltr">${pa.ocr_text || '-'}</code> (تشابه: ${pa.lexical_similarity || 0}%)</span>
+                    <span class="text-purple-700">CRNN Baseline: <code dir="ltr">${crnn.ocr_text || '-'}</code></span>
+                `;
+                techComparisonList.appendChild(techRow);
+            });
+
+            resultsCard.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        saveVerifyBtn.addEventListener('click', async () => {
+            if (!lastResultData) return;
+            const items = lastResultData.prescriptions || [];
+            const payloadEntries = {};
+
+            items.forEach((item, idx) => {
+                const main = getPrimaryPath(item);
+                const corrInp = document.getElementById(`corr_text_${idx + 1}`);
+                const selInp = document.getElementById(`sel_drug_${idx + 1}`);
+                const corrVal = corrInp ? corrInp.value.trim() : '';
+                const selVal = selInp ? selInp.value : '';
+                const recOpt = selInp && selInp.selectedOptions[0] ? selInp.selectedOptions[0].dataset.rec : null;
+
+                if (corrVal || selVal) {
+                    payloadEntries[`Entry #${idx + 1}`] = {
+                        corrected_transcription: corrVal,
+                        selected_drug_name: selVal || corrVal,
+                        selected_record_id: recOpt || null,
+                        mark_as_unknown: selVal === 'UNKNOWN',
+                        model_prediction_snapshot: {
+                            model_id: main.ocr_model_id,
+                            raw_ocr_text: main.raw_ocr_text,
+                            top_candidate_name: main.matched_trade_name,
+                            lexical_similarity: main.lexical_similarity,
+                            verification_status: main.verification_status
+                        }
+                    };
+                }
+            });
+
+            const reviewerTokEl = document.getElementById('reviewerTokenInput');
+            const reviewerTok = reviewerTokEl ? reviewerTokEl.value.trim() : '';
+
+            try {
+                const res = await fetch('/api/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Reviewer-Auth-Token': reviewerTok
+                    },
+                    body: JSON.stringify({
+                        prescription_id: lastResultData.prescription_id || lastResultData.filename || 'prescription',
+                        entries: payloadEntries
+                    })
+                });
+                const resData = await res.json();
+                if (!res.ok) throw new Error(resData.error || 'فشل الحفظ');
+                lastResultData.saved_verification = resData.record;
+                renderResults(lastResultData);
+                verifyMsg.textContent = `✅ تم حفظ وتوثيق ${resData.saved_entries} بنود بنجاح.`;
+            } catch (err) {
+                alert('تنبيه: ' + err.message);
+            }
+        });
+
+        loadVerifyBtn.addEventListener('click', async () => {
+            if (!lastResultData) return;
+            const rxId = lastResultData.prescription_id || lastResultData.filename || 'prescription';
+            try {
+                const res = await fetch(`/api/verify?prescription_id=${encodeURIComponent(rxId)}`);
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'لا يوجد سجل محفوظ لهذه الروشتة بعد.');
+                lastResultData.saved_verification = data.record;
+                renderResults(lastResultData);
+                verifyMsg.textContent = `✅ تم استرجاع السجل الموثق (${Object.keys(data.record.entries || {}).length} بنود).`;
+            } catch (err) {
+                alert(err.message);
+            }
+        });
+
+        function populateReport() {
+            if (!lastResultData) return;
+            const items = lastResultData.prescriptions || [];
+            document.getElementById('repDate').textContent = new Date().toLocaleString('en-GB');
+            document.getElementById('repRxId').textContent = `ID: ${lastResultData.prescription_id || '-'}`;
+            document.getElementById('repModelInfo').textContent = `النموذج: ${lastResultData.trocr_model || '-'} • وضع المعالجة: ${lastResultData.mode || '-'}`;
+            document.getElementById('repAnnotatedImg').src = lastResultData.annotated_image || '';
+
+            const tbody = document.getElementById('repTableBody');
+            tbody.innerHTML = items.map((it, idx) => {
+                const m = getPrimaryPath(it);
+                const human = verifiedEntriesState[`Entry #${idx + 1}`] || null;
+                const probTxt = m.ocr_model_confidence != null ? `${(m.ocr_model_confidence * 100).toFixed(1)}%` : '-';
+                const humanCell = human
+                    ? `<span class="font-bold text-emerald-800">✅ موثق بشرياً: ${human.selected_drug_name}</span><div class="text-[10px] text-slate-500">${human.corrected_transcription || ''}</div>`
+                    : `<span class="font-bold text-amber-800">⚠️ غير موثق بشرياً (مقترح آلي فقط)</span>`;
+
+                return `
+                    <tr>
+                        <td class="p-2.5 font-bold">${idx + 1}</td>
+                        <td class="p-2.5"><img src="${m.crop_image}" class="h-9 object-contain rounded border border-slate-200 bg-white"></td>
+                        <td class="p-2.5 font-mono text-slate-700" dir="ltr">${m.raw_ocr_text || '—'} <span class="text-[10px] text-slate-400">(prob: ${probTxt})</span></td>
+                        <td class="p-2.5 text-slate-900" dir="ltr"><strong>${m.matched_trade_name}</strong> <span class="text-slate-500">(${m.lexical_similarity}%)</span></td>
+                        <td class="p-2.5 text-slate-700"><code>${m.verification_status}</code><div class="text-[10px] text-slate-500">${m.drug_form || '-'} | ${m.strength || '-'}</div></td>
+                        <td class="p-2.5">${humanCell}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            reportModal.classList.remove('hidden');
+        }
+
+        openReportBtn.addEventListener('click', populateReport);
+        closeReportBtn.addEventListener('click', () => reportModal.classList.add('hidden'));
+        reportModal.addEventListener('click', (e) => {
+            if (e.target === reportModal) reportModal.classList.add('hidden');
+        });
+        printReportBtn.addEventListener('click', () => window.print());
+
+        downloadReportBtn.addEventListener('click', () => {
+            const reportHtml = `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>تقرير دعم القرار للروشتة الطبية</title>
+<script src="https://cdn.tailwindcss.com"><\/script>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>body{font-family:'Cairo',sans-serif;background:#f8fafc;padding:24px;}</style>
+</head>
+<body>
+<div class="max-w-4xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-sm">
+${document.getElementById('printableReportArea').outerHTML}
+</div>
+</body>
+</html>`;
+            const blob = new Blob([reportHtml], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Decision_Support_Report_${Date.now()}.html`;
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
+        copyBtn.addEventListener('click', () => {
+            if (!lastResultData || !lastResultData.prescriptions) return;
+            const text = lastResultData.prescriptions.map((it, i) => {
+                const m = getPrimaryPath(it);
+                const h = verifiedEntriesState[`Entry #${i + 1}`];
+                const verTag = h ? `[موثق بشرياً: ${h.selected_drug_name}]` : `[غير موثق بشرياً - ${m.verification_status}]`;
+                return `${i + 1}. OCR: "${m.raw_ocr_text}" -> مرشح: ${m.matched_trade_name} (تشابه نصي: ${m.lexical_similarity}%) ${verTag}`;
+            }).join('\n');
+            navigator.clipboard.writeText(text).then(() => alert('تم نسخ ملخص دعم القرار!'));
+        });
+
+        let timer = null;
+        directSearch.addEventListener('input', (e) => {
+            const q = e.target.value.trim();
+            clearTimeout(timer);
+            if (q.length < 2) {
+                directMatches.innerHTML = '';
+                return;
+            }
+            timer = setTimeout(async () => {
+                const res = await fetch('/api/search', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: q })
+                });
+                const data = await res.json();
+                const matches = data.matches || [];
+                if (!matches.length) {
+                    directMatches.innerHTML = '<p class="text-xs text-slate-400 text-center py-2">لا توجد نتائج</p>';
+                    return;
+                }
+                directMatches.innerHTML = matches.map(m => `
+                    <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div>
+                            <span class="font-bold text-slate-900" dir="ltr">${m.trade_name}</span>
+                            <span class="text-slate-500 mx-1">(${m.drug_form} • ${m.strength || '-'})</span>
+                            ${m.record_id ? `<span class="font-mono text-[10px] text-slate-400">[${m.record_id}]</span>` : ''}
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <code class="text-[11px] px-2 py-0.5 rounded bg-white border border-slate-200">${m.verification_status}</code>
+                            <span class="text-blue-800 font-bold bg-blue-50 px-2 py-0.5 rounded border border-blue-200">تشابه: ${m.lexical_similarity}%</span>
+                        </div>
+                    </div>
+                `).join('');
+            }, 200);
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+# Sensitive patient prescription images & human verification records (PII protection)
+Prescriptions/
+!Prescriptions/.gitkeep
+verified_transcriptions.json
+uploads_tmp/
+debug_*.jpg
+prescription_breakdown_comparison.jpg
+
+# Virtual environments & caches
+.venv/
+__pycache__/
+*.pyc
+technical_audit/remediation/backups_pre_remediation/
+
+# Local datasets, patient records, and trained model weights
+Doctor’s Handwritten Prescription BD dataset/
+trocr_prescription_finetuned/
+*.pth
+*.pt
+*.safetensors
+Final_Drug_DB_raw_backup.csv
+
+# Local archives and duplicated audit/source bundles
+*.zip
+technical_audit/
+verified_source_package/

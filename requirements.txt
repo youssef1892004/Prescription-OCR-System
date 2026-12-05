@@ -1,0 +1,14 @@
+torch
+torchvision
+transformers>=4.45.0,<5.0.0
+sentencepiece
+protobuf
+safetensors
+opencv-python
+pandas
+rapidfuzz
+flask
+pillow
+tqdm
+streamlit
+requests
