@@ -115,7 +115,6 @@ class MedicationSegmenter:
         symbols.sort(key=lambda s: s[1])
         clean_symbols = []
         for s in symbols:
-            if not clean_symbols or (s[1] - clean_symbols[-1][1]) > 50:
             if not clean_symbols or (s[1] - clean_symbols[-1][1]) > 55:
                 clean_symbols.append(s)
 
@@ -275,7 +274,6 @@ class MedicationSegmenter:
                 drug_x1 = min(max_rx_x - 20, max(roi_x1, rx_right - 14 if rx_x >= int(w * 0.09) else rx_right - 2))
                 drug_x2 = max(drug_x1 + 15, max_rx_x - 8)
 
-                if drug_y2 <= drug_y1 + 6 or drug_x2 <= drug_x1 + 10:
                 if band_y2 <= band_y1 + 10 or drug_x2 <= drug_x1 + 10:
                     continue
 
@@ -313,9 +311,6 @@ class MedicationSegmenter:
                     bx, by, bw, bh = cv2.boundingRect(ink_pts)
                     drug_box = (
                         max(0, drug_x1 + bx - self.pad_x),
-                        max(0, drug_y1 + by - self.pad_y),
-                        min(w, bw + 2 * self.pad_x),
-                        min(h, bh + 2 * self.pad_y),
                         max(roi_y1, drug_y1 + by - self.pad_y),
                         min(w - max(0, drug_x1 + bx - self.pad_x), bw + 2 * self.pad_x),
                         min(h - max(roi_y1, drug_y1 + by - self.pad_y), bh + 2 * self.pad_y),
@@ -327,15 +322,12 @@ class MedicationSegmenter:
                 inst_y2 = min(roi_y2, next_y - 10)
                 has_instructions = False
                 instruction_box = None
-                if inst_y2 > inst_y1 + 15 and inst_x2 > inst_x1 + 15:
-                    inst_mask = mask[inst_y1:inst_y2, inst_x1:inst_x2]
                 if inst_y2 > inst_y1 + 14 and drug_x2 > drug_x1 + 15:
                     inst_mask = mask[inst_y1:inst_y2, drug_x1:drug_x2]
                     inst_pts = cv2.findNonZero(inst_mask) if inst_mask.size > 0 else None
                     if inst_pts is not None and len(inst_pts) > 25:
                         ix, iy, iw, ih = cv2.boundingRect(inst_pts)
                         instruction_box = (
-                            max(0, inst_x1 + ix - self.pad_x),
                             max(0, drug_x1 + ix - self.pad_x),
                             max(0, inst_y1 + iy - self.pad_y),
                             min(w, iw + 2 * self.pad_x),

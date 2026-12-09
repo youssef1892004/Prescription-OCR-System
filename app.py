@@ -19,7 +19,9 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + (512 * 1024)
 VERIFICATION_PATH = os.environ.get("RX_VERIFICATION_STORE", "verified_transcriptions.json")
 verification_store = VerificationStore(store_path=VERIFICATION_PATH)
 
-ACTIVE_MODEL_ID = os.environ.get("RX_OCR_MODEL_ID", DEFAULT_PRODUCTION_MODEL_ID)
+# Default to trocr_base_v2 (microsoft/trocr-base-handwritten) for full multi-word Egyptian prescriptions
+_auto_default = "trocr_base_v2"
+ACTIVE_MODEL_ID = os.environ.get("RX_OCR_MODEL_ID", _auto_default)
 print(f"Starting Prescription OCR Server (model_id='{ACTIVE_MODEL_ID}')...")
 if verification_store.token_source == "EPHEMERAL_CONSOLE_TOKEN":
     print(
@@ -30,7 +32,7 @@ if verification_store.token_source == "EPHEMERAL_CONSOLE_TOKEN":
 pipeline = FullPrescriptionProcessor(
     primary_model_id=ACTIVE_MODEL_ID,
     eda_csv="Final_Drug_DB.csv",
-    enable_crnn_baseline=True,
+    enable_crnn_baseline=os.path.isfile("best_crnn.pth"),
     crnn_weights="best_crnn.pth",
 )
 

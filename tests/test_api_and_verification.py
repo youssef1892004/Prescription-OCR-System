@@ -32,7 +32,6 @@ class TestAPIAndHumanVerification(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp_dir.cleanup()
 
-    def test_01_stats_exposes_explicit_unified_model(self):
     def test_01_stats_exposes_explicit_unified_model_and_zero_default_privilege(self):
         r = self.client.get("/api/stats")
         self.assertEqual(r.status_code, 200)
@@ -85,7 +84,6 @@ class TestAPIAndHumanVerification(unittest.TestCase):
         self.assertEqual(r3.status_code, 200)
         self.assertEqual(r3.get_json()["samples"], ["Test.jpg"])
 
-    def test_05_human_verification_save_and_retrieve_end_to_end(self):
     def test_05_unauthenticated_and_invalid_token_verification_rejected(self):
         """Security: Unauthenticated requests cannot mark prescriptions verified or spoof pharmacist role."""
         spoof_payload = {
@@ -208,7 +206,6 @@ class TestAPIAndHumanVerification(unittest.TestCase):
         self.assertEqual(e2["verification_decision"], "MARKED_UNKNOWN")
         self.assertEqual(e2["selected_drug_name"], "UNKNOWN")
 
-    def test_06_frontend_and_report_distinguish_unverified_predictions(self):
     def test_07_search_endpoint_enforces_route_and_form_conflicts(self):
         for bad_q in ("Azopt ear drops", "Alerid eye drops", "Aloxi IV infusion", "Alimta IM injection"):
             r = self.client.post("/api/search", json={"query": bad_q})

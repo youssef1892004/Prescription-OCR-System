@@ -35,17 +35,24 @@ MODEL_PROFILES: Dict[str, ModelProfile] = {
         architecture="VisionEncoderDecoderModel (DeiT-Small + TrOCR Decoder)",
         checkpoint="microsoft/trocr-small-handwritten",
         is_local_checkpoint=False,
-        preprocessing_mode="RGB_384x384_ViT",
         preprocessing_mode="RGB_384x384_ViT_AspectPadded",
-        description="Open-vocabulary pretrained English handwritten TrOCR (default production OCR model)",
+        description="Open-vocabulary pretrained English handwritten TrOCR-Small (default production OCR model)",
+    ),
+    "trocr_base_v2": ModelProfile(
+        model_id="trocr_base_v2",
+        architecture="VisionEncoderDecoderModel (ViT-Base + RoBERTa-Large TrOCR Decoder)",
+        checkpoint="microsoft/trocr-base-handwritten",
+        is_local_checkpoint=False,
+        preprocessing_mode="RGB_384x384_ViT_AspectPadded",
+        description="Stronger open-vocabulary English handwritten TrOCR-Base (~334M params)",
     ),
     "trocr_bd_finetuned": ModelProfile(
         model_id="trocr_bd_finetuned",
-        architecture="VisionEncoderDecoderModel (Frozen DeiT + BD-Tuned Decoder)",
+        architecture="VisionEncoderDecoderModel (ViT-Base + Fine-Tuned TrOCR-Base Decoder)",
         checkpoint="trocr_prescription_finetuned",
         is_local_checkpoint=True,
-        preprocessing_mode="RGB_384x384_ViT",
-        description="Experimental TrOCR fine-tuned on 78-brand Bangladeshi word dataset",
+        preprocessing_mode="RGB_384x384_ViT_AspectPadded",
+        description="TrOCR-Base fine-tuned on augmented Doctor's Handwritten Prescription BD dataset",
     ),
     "crnn_ctc_baseline": ModelProfile(
         model_id="crnn_ctc_baseline",
@@ -91,7 +98,7 @@ def normalize_ocr_transcription(raw_text: str) -> str:
     t = re.sub(r'\s+', ' ', t).strip(" .,;-")
     # Remove trailing single flourish R/C attached to end of line crop
     t = re.sub(r'\s+[RCrc]$', '', t).strip()
-        t = re.sub(r"[\:\;\_\(\)\"\']+", " ", t)
+    t = re.sub(r"[\:\;\_\(\)\"\']+", " ", t)
     t = re.sub(r"\s+", " ", t).strip(" .,;-")
     t = re.sub(r"\s+[RCrc]$", "", t).strip()
     return t

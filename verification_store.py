@@ -37,7 +37,6 @@ class VerificationStore:
       storing human corrections separately with full UTC revision history.
     """
 
-    def __init__(self, store_path: str = DEFAULT_VERIFICATION_STORE_PATH):
     SERVER_ASSIGNED_ROLE = "LOCAL_DEMO_REVIEWER"
     LICENSURE_DISCLAIMER = (
         "Local academic demonstration reviewer token verified; NOT a licensed pharmacist electronic signature."
@@ -140,9 +139,6 @@ class VerificationStore:
             if not corrected_text and not selected_drug and not mark_unknown:
                 continue
 
-            decision = "MARKED_UNKNOWN" if mark_unknown else "HUMAN_VERIFIED"
-            normalized_entries[str(entry_key)] = {
-                "record_type": "HUMAN_VERIFICATION",
             key_str = str(entry_key)
             prev_entry = existing_entries.get(key_str)
 
@@ -200,7 +196,6 @@ class VerificationStore:
             }
             updated_count += 1
 
-        if not normalized_entries:
         if updated_count == 0:
             raise ValueError("يرجى إدخال تصحيح نصي أو اختيار مرشح أو تحديد 'غير معروف' لبند واحد على الأقل.")
 

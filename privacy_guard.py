@@ -21,6 +21,11 @@ APPROVED_DEMO_SAMPLES = {"Test.jpg"}
 
 JPEG_MAGIC = b"\xff\xd8\xff"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+BMP_MAGIC = b"BM"
+
+
+def _is_webp_magic(raw_bytes: bytes) -> bool:
+    return len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP"
 
 
 class ImageValidationError(ValueError):
@@ -60,8 +65,10 @@ def validate_uploaded_image_bytes(
 
     is_jpeg = raw_bytes.startswith(JPEG_MAGIC)
     is_png = raw_bytes.startswith(PNG_MAGIC)
-    if not (is_jpeg or is_png):
-        raise ImageValidationError("صيغة الملف غير مدعومة؛ يُسمح فقط بصور JPEG و PNG الحقيقية.")
+    is_webp = _is_webp_magic(raw_bytes)
+    is_bmp = raw_bytes.startswith(BMP_MAGIC)
+    if not (is_jpeg or is_png or is_webp or is_bmp):
+        raise ImageValidationError("صيغة الملف غير مدعومة؛ يُسمح فقط بصور JPEG و PNG و WEBP و BMP الحقيقية.")
 
     try:
         with Image.open(io.BytesIO(raw_bytes)) as probe:
